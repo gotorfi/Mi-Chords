@@ -334,11 +334,11 @@ function App() {
     setSelectedTrackId(remaining[0]?.id || null); setSelectedEventId(null);
   };
 
-  const deleteSelectedEvent = () => {
+  const deleteSelectedEvent = useCallback(() => {
     if (!selectedTrack || !selectedEvent) return;
     patchTrack(selectedTrack.id, { events: selectedTrack.events.filter(event => event.id !== selectedEvent.id) });
     setSelectedEventId(null);
-  };
+  }, [selectedTrack, selectedEvent, patchTrack]);
 
   const auditionEvent = (track, event, scheduledTime) => {
     if (track.instrumentId === 'vocals' || notesMuted) return;
@@ -563,7 +563,7 @@ function App() {
           <div className="sidebar-spacer"/>
           <div className="sidebar-footer">
             <div className="storage-note"><div className="storage-note-icon"><Save size={15}/></div><div><strong>Local-first library</strong><span>Saved in this browser</span></div></div>
-            <div className="sidebar-footer-line">Mi-Chords <span>2.0.0</span></div>
+            <div className="sidebar-footer-line">Mi-Chords <span>0.1.0</span></div>
           </div>
         </aside>
 
@@ -779,7 +779,7 @@ const PEDAL_TYPES = {
 function PedalBoard({ track, patchTrack }) {
   const isKeys = track.instrumentId === 'piano';
   const isGuitar = getTrackInfo(track).type === 'guitar';
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const effects = { gain: 0.9, acousticTail: 2.4, release: 0.42, reverb: 0.12, cutoff: 5600, resonance: 0.12, ...(track.effects || {}) };
   const selectedSound = track.sound === 'acoustic' || track.sound === 'acoustic-guitar'
     ? 'acoustic-guitar'
@@ -890,45 +890,99 @@ function GuitarTabView({ track, song, selectedEventId, selectedEvent, setSelecte
   const tuning = track.tuning || GUITAR_TUNINGS['Standard E'];
   const labels = tuning.map(midiName).reverse();
   const events = track.events || [];
+  const [cellWidth, setCellWidth] = useState(18);
   const playBeat = secondsToBeats(playhead, song.bpm);
   const lastBeat = Math.max(16, playBeat + 4, ...events.map(event => (event.startBeat || 0) + (event.durationBeats || 0.5)));
   const bars = Math.max(4, Math.ceil(lastBeat / 4));
   const slotsPerBar = 16;
   const slots = bars * slotsPerBar;
-  const gridWidth = Math.max(760, slots * 20);
-  const playheadLeft = 27 + Math.min(1, playBeat / (bars * 4)) * (gridWidth - 27);
+  const labelWidth = 34;
+  const gridWidth = Math.max(760, slots * cellWidth + labelWidth);
+  const playheadLeft = labelWidth + Math.min(1, playBeat / (bars * 4)) * (gridWidth - labelWidth);
   const eventAt = new Map(events.map(event => [`${event.string || 1}:${Math.round((event.startBeat || 0) * 4)}`, event]));
-  const updateFret = (event, openMidi, raw) => {
+  const selectedString = selectedEvent
+    ? Math.max(1, Math.min(tuning.length, Number(selectedEvent.string || 1)))
+    : 1;
+  const selectedOpenMidi = tuning[tuning.length - selectedString];
+  const selectedFret = selectedEvent ? Math.max(0, Math.min(36, getFretForEvent(selectedEvent, track) ?? 0)) : 0;
+  const updateSelected = patch => selectedEvent && patchEvent(track.id, selectedEvent.id, patch);
+  const updateFret = raw => {
     const fret = Math.max(0, Math.min(36, Number(raw) || 0));
-    patchEvent(track.id, event.id, { pitchMidi: openMidi + fret });
+    updateSelected({ pitchMidi: selectedOpenMidi + fret });
   };
+  const updateString = raw => {
+    const string = Math.max(1, Math.min(tuning.length, Number(raw) || 1));
+    const openMidi = tuning[tuning.length - string];
+    updateSelected({ string, pitchMidi: openMidi + selectedFret });
+  };
+  useEffect(() => {
+    const onKeyDown = event => {
+      if (!selectedEvent || mode !== 'edit') return;
+      const targetTag = event.target?.tagName?.toLowerCase();
+      if (['input', 'textarea', 'select', 'button'].includes(targetTag) || event.target?.isContentEditable) return;
+      const startBeat = Number(selectedEvent.startBeat || 0);
+      const pitchMidi = Number(selectedEvent.pitchMidi ?? selectedOpenMidi ?? 0);
+      if (event.key === 'ArrowLeft') updateSelected({ startBeat: Math.max(0, startBeat - 0.25) });
+      else if (event.key === 'ArrowRight') updateSelected({ startBeat: startBeat + 0.25 });
+      else if (event.key === 'ArrowUp') updateSelected({ pitchMidi: Math.min(selectedOpenMidi + 36, pitchMidi + 1) });
+      else if (event.key === 'ArrowDown') updateSelected({ pitchMidi: Math.max(selectedOpenMidi, pitchMidi - 1) });
+      else if (event.key === 'Delete' || event.key === 'Backspace') deleteSelectedEvent();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedEvent, mode, selectedOpenMidi, patchEvent, track.id, deleteSelectedEvent]);
   return <div className="tab-card">
-    <div className="notation-toolbar"><div><span className="notation-label">GUITAR TAB</span><span className="notation-meta">{track.tuningName || 'Custom tuning'} · {song.timeSignature || '4/4'}</span></div><span className="notation-meta">{bars} bars · 16th-note grid</span></div>
-    {selectedEvent && <div className="inline-note-tools"><strong>{midiName(selectedEvent.pitchMidi)}</strong><label>Duration <input type="number" min="0.0625" step="0.125" value={selectedEvent.durationBeats || 0.5} onChange={event => patchEvent(track.id, selectedEvent.id, { durationBeats: Math.max(0.0625, Number(event.target.value) || 0.5) })}/> beats</label><label>Technique <select value={selectedEvent.technique || 'normal'} onChange={event => patchEvent(track.id, selectedEvent.id, { technique: event.target.value })}>{TECHNIQUES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label><button className="mini-action" title="Play selected note" onClick={() => auditionEvent(track, selectedEvent)}><Play size={14}/></button><button className="mini-action danger" title="Delete selected note" onClick={deleteSelectedEvent}><Trash2 size={14}/></button></div>}
-    <div className="tab-grid"><div className="tab-grid-inner" style={{ minWidth: `${gridWidth}px`, width: `${gridWidth}px` }}>
-      <div className="tab-playhead" style={{ left: `${playheadLeft}px` }} aria-hidden="true"><i/></div>
-      {labels.map((label, index) => {
-        const stringNumber = labels.length - index;
-        const openMidi = tuning[tuning.length - stringNumber];
-        return <div className="tab-row" key={`${track.id}-${stringNumber}`}><span className="string-label">{label.replace(/-?\d+$/, '')}</span><div className="tab-line" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}>{Array.from({ length: slots }, (_, slot) => {
-          const event = eventAt.get(`${stringNumber}:${slot}`);
-          const fret = event ? getFretForEvent(event, track) : null;
-          const selected = event?.id === selectedEventId;
-          const clickCell = () => {
-            if (mode === 'play') { seek(beatsToSeconds(slot / 4, song.bpm)); return; }
-            if (event) setSelectedEventId(event.id);
-            else {
-              addEvent({ startBeat: slot / 4, durationBeats: 0.25, string: stringNumber, pitchMidi: openMidi });
-            }
-          };
-          return <div key={slot} role="button" tabIndex={0} className={cx('tab-cell', slot % slotsPerBar === 0 && 'bar-cell', event && 'has-note', selected && 'selected', mode === 'play' && 'play-cell')} onClick={clickCell} onKeyDown={key => { if (key.key === 'Enter') { key.preventDefault(); clickCell(); } }} title={event ? `${midiName(event.pitchMidi)} · ${event.technique || 'normal'} · ${mode === 'play' ? 'seek' : 'select'}` : `Beat ${slot / 4 + 1} · ${mode === 'play' ? 'seek here' : 'add note'}`}>
-            {event && (selected && mode === 'edit' ? <input className="tab-fret-inline" type="number" min="0" max="36" value={Math.max(0, fret ?? 0)} aria-label="Selected note fret" onClick={click => click.stopPropagation()} onChange={input => updateFret(event, openMidi, input.target.value)} onKeyDown={key => key.stopPropagation()}/> : <span>{tabEventLabel(event, fret)}</span>)}
-          </div>;
-        })}</div></div>;
-      })}
-      <div className="tab-beat-label"><span/> <div>{Array.from({ length: bars }, (_, i) => <span key={i}>Bar {i + 1}</span>)}</div></div>
-    </div></div>
-    <div className="tab-legend"><span><i className="legend-dot note"/> Note</span><span><i className="legend-dot selected"/> Selected note</span><span><i className="legend-dot playhead-legend"/> Playhead</span><span>{mode === 'play' ? 'Click anywhere in the tab to move the green playhead. Press Space to play / pause.' : 'Click a fret number and type directly. Click an empty cell to add a note.'}</span></div>
+    <div className="notation-toolbar tab-toolbar">
+      <div className="notation-title-group"><span className="notation-label">GUITAR TAB</span><span className="notation-meta">{track.tuningName || 'Custom tuning'} · {song.timeSignature || '4/4'}</span></div>
+      <div className="tab-toolbar-actions">
+        <span className="tab-count-meta">{events.length} {events.length === 1 ? 'note' : 'notes'} · {bars} bars</span>
+        <div className="tab-zoom-control" aria-label="Tab zoom">
+          <button type="button" title="Zoom out" aria-label="Zoom out" disabled={cellWidth <= 14} onClick={() => setCellWidth(value => Math.max(14, value - 2))}>−</button>
+          <span>{Math.round(cellWidth / 18 * 100)}%</span>
+          <button type="button" title="Zoom in" aria-label="Zoom in" disabled={cellWidth >= 34} onClick={() => setCellWidth(value => Math.min(34, value + 2))}>+</button>
+        </div>
+      </div>
+    </div>
+
+    {selectedEvent ? <div className="inline-note-tools tab-note-inspector">
+      <div className="selected-note-summary"><span className="selected-note-indicator"/><div><strong>{midiName(selectedEvent.pitchMidi)}</strong><small>Selected note</small></div></div>
+      <label className="tab-field tab-fret-field"><span>FRET</span><input type="number" min="0" max="36" step="1" value={selectedFret} aria-label="Selected note fret" onChange={event => updateFret(event.target.value)}/></label>
+      <label className="tab-field tab-string-field"><span>STRING</span><select value={selectedString} onChange={event => updateString(event.target.value)}>{Array.from({ length: tuning.length }, (_, index) => {
+        const string = index + 1;
+        return <option key={string} value={string}>{string} · {midiName(tuning[tuning.length - string])}</option>;
+      })}</select></label>
+      <label className="tab-field tab-beat-field"><span>START BEAT</span><input type="number" min="0" step="0.25" value={Number(selectedEvent.startBeat || 0)} onChange={event => updateSelected({ startBeat: Math.max(0, Number(event.target.value) || 0) })}/></label>
+      <label className="tab-field tab-duration-field"><span>LENGTH</span><input type="number" min="0.0625" step="0.0625" value={Number(selectedEvent.durationBeats || 0.5)} onChange={event => updateSelected({ durationBeats: Math.max(0.0625, Number(event.target.value) || 0.0625) })}/></label>
+      <label className="tab-field tab-technique-field"><span>TECHNIQUE</span><select value={selectedEvent.technique || 'normal'} onChange={event => updateSelected({ technique: event.target.value })}>{TECHNIQUES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+      <div className="tab-note-actions"><button className="mini-action" title="Play selected note" aria-label="Play selected note" onClick={() => auditionEvent(track, selectedEvent)}><Play size={15}/></button><button className="mini-action danger" title="Delete selected note" aria-label="Delete selected note" onClick={deleteSelectedEvent}><Trash2 size={15}/></button></div>
+    </div> : <div className="tab-note-inspector tab-note-empty"><span className="selected-note-placeholder"><Music2 size={17}/></span><div><strong>No note selected</strong><small>Click a fret number to edit it, or click an empty string position to add a note.</small></div></div>}
+
+    <div className="tab-grid" aria-label="Editable guitar tablature">
+      <div className="tab-grid-inner" style={{ minWidth: `${gridWidth}px`, width: `${gridWidth}px` }}>
+        <div className="tab-playhead" style={{ left: `${playheadLeft}px` }} aria-hidden="true"><i/></div>
+        <div className="tab-ruler"><span className="string-label">BEAT</span><div className="tab-ruler-track" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}>{Array.from({ length: slots }, (_, slot) => <span key={slot} className={cx(slot % slotsPerBar === 0 && 'measure-start', slot % 4 === 0 && 'beat-start')}>{slot % 4 === 0 ? (slot % slotsPerBar === 0 ? `Bar ${Math.floor(slot / slotsPerBar) + 1}` : `${(slot % slotsPerBar) / 4 + 1}`) : ''}</span>)}</div></div>
+        {labels.map((label, index) => {
+          const stringNumber = labels.length - index;
+          const openMidi = tuning[tuning.length - stringNumber];
+          return <div className="tab-row" key={`${track.id}-${stringNumber}`}><span className="string-label">{label.replace(/-?\d+$/, '')}<small>{stringNumber}</small></span><div className="tab-line" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}>{Array.from({ length: slots }, (_, slot) => {
+            const event = eventAt.get(`${stringNumber}:${slot}`);
+            const fret = event ? getFretForEvent(event, track) : null;
+            const selected = event?.id === selectedEventId;
+            const clickCell = () => {
+              if (mode === 'play') { seek(beatsToSeconds(slot / 4, song.bpm)); return; }
+              if (event) setSelectedEventId(event.id);
+              else addEvent({ startBeat: slot / 4, durationBeats: 0.25, string: stringNumber, pitchMidi: openMidi });
+            };
+            return <div key={slot} role="button" tabIndex={0} className={cx('tab-cell', slot % slotsPerBar === 0 && 'bar-cell', slot % 4 === 0 && 'beat-cell', event && 'has-note', selected && 'selected', mode === 'play' && 'play-cell')} onClick={clickCell} onKeyDown={key => { if (key.key === 'Enter') { key.preventDefault(); clickCell(); } }} aria-label={event ? `${midiName(event.pitchMidi)}, fret ${fret}, string ${stringNumber}, beat ${slot / 4 + 1}` : `String ${stringNumber}, beat ${slot / 4 + 1}, ${mode === 'play' ? 'seek' : 'add note'}`} title={event ? `${midiName(event.pitchMidi)} · fret ${fret} · ${event.technique || 'normal'}` : `Beat ${slot / 4 + 1} · ${mode === 'play' ? 'seek here' : 'add note'}`}>
+              {event && <span className="tab-note-label">{tabEventLabel(event, fret)}</span>}
+            </div>;
+          })}</div></div>;
+        })}
+      </div>
+    </div>
+    <div className="tab-legend"><span><i className="legend-dot note"/> Note</span><span><i className="legend-dot selected"/> Selected note</span><span><i className="legend-dot playhead-legend"/> Playhead</span><span>{mode === 'play' ? 'Click the tab to move playback. Press Space to play / pause.' : 'Click an empty string position to add a note. Select a note to edit it above; arrow keys move the fret or timing, Delete removes it.'}</span></div>
   </div>;
 }
 

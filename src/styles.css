@@ -664,7 +664,6 @@ select { cursor: pointer; }
 .tab-cell.has-note span { min-width: 22px; height: 22px; font-size: 12px; }
 .tab-cell.selected span { background: #424a53; color: white; }
 .tab-cell.play-cell { cursor: crosshair; }
-.tab-fret-inline { width: 31px; height: 24px; padding: 0 2px; border: 1px solid var(--green); border-radius: 4px; background: #1d3228; color: #eafff0; font-family: ui-monospace, monospace; font-size: 12px; font-weight: 800; text-align: center; }
 .tab-playhead { position: absolute; z-index: 4; top: -4px; bottom: 20px; width: 2px; background: var(--green); box-shadow: 0 0 7px rgba(99,214,143,.6); pointer-events: none; }
 .tab-playhead i { position: absolute; top: -5px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
 .tab-legend { flex-wrap: wrap; gap: 10px 18px; font-size: 11px; }
@@ -847,4 +846,148 @@ input::placeholder, textarea::placeholder { font-size: 12px; }
   .pedal-add-row label { width:100%; min-width:0; }
   .pedal-add-row select { width:100%; min-width:0; }
   .stompbox-control-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+/* Songsterr-inspired editing workspace: clearer hierarchy and direct controls. */
+.editor-topline {
+  min-height: 62px;
+  padding: 0 24px;
+  gap: 18px;
+  background: var(--panel);
+}
+.song-title-edit { gap: 9px; font-size: 12px; }
+.song-title-edit input { width: 220px; min-height: 34px; font-size: 14px; }
+.song-title-edit input:last-child { width: 170px; }
+.save-state { font-size: 11px; }
+.editor-tool-nav { min-height: 52px; padding: 0 24px; background: var(--panel); }
+.editor-tabs { gap: 6px; padding: 0; }
+.editor-tab { min-height: 49px; height: 49px; padding: 0 16px; font-size: 12px; }
+.more-tools-select select { min-height: 34px; padding: 5px 10px; font-size: 12px; }
+.transport-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 15;
+  gap: 20px;
+  padding: 11px 24px;
+  background: var(--panel-2);
+  box-shadow: 0 3px 12px rgba(0,0,0,.12);
+}
+.transport-main { gap: 14px; }
+.transport-play { width: 38px; height: 38px; flex-basis: 38px; }
+.transport-time { font-size: 12px; }
+.transport-range { min-width: 130px; }
+.transport-tempo { font-size: 10px; }
+.transport-tempo input { width: 52px; min-height: 30px; font-size: 12px; }
+.transport-volume input { width: 82px; }
+.transport-tags { gap: 8px; }
+.transport-tags span { padding: 6px 9px; font-size: 10px; }
+.workspace-mode-toggle button, .generated-audio-toggle { min-height: 34px; font-size: 11px; }
+.editor-body { min-height: calc(100vh - 230px); }
+.track-rail { width: 220px; flex-basis: 220px; padding: 18px 12px; }
+.track-rail-heading { padding: 0 9px 12px; font-size: 10px; }
+.track-rail-item { min-height: 56px; padding: 8px; gap: 10px; }
+.track-mark { width: 34px; height: 34px; flex-basis: 34px; }
+.track-rail-name strong { font-size: 12px; }
+.track-rail-name small { font-size: 10px; }
+.add-track-control select { min-height: 38px; font-size: 11px; }
+.editor-panel { padding: 26px 30px 42px; }
+.track-heading { gap: 15px; margin-bottom: 20px; }
+.track-large-icon { width: 48px; height: 48px; flex-basis: 48px; }
+.track-heading-copy .eyebrow { font-size: 9px; }
+.track-name-input { min-height: 34px; font-size: 23px; }
+.track-heading-copy p { font-size: 12px; }
+.track-heading-actions { gap: 8px; }
+.track-heading-actions .button { min-height: 38px; padding: 9px 13px; font-size: 11px; }
+.pedal-board { margin-bottom: 18px; }
+.pedal-board-heading { min-height: 52px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.pedal-board-heading strong { font-size: 13px; }
+.pedal-board-heading small { font-size: 10px; }
+.pedal-collapse { min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--text-2); font-size: 11px; }
+
+.tab-card { border-radius: 11px; box-shadow: 0 7px 20px rgba(0,0,0,.08); }
+.tab-toolbar { min-height: 54px; padding: 9px 16px; }
+.notation-title-group, .tab-toolbar-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.notation-label { font-size: 11px; letter-spacing: .9px; }
+.notation-meta, .tab-count-meta { margin: 0; color: var(--muted); font-size: 11px; }
+.tab-count-meta { white-space: nowrap; }
+.tab-zoom-control { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.tab-zoom-control button { display: grid; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; font-size: 17px; line-height: 1; }
+.tab-zoom-control button:hover:not(:disabled) { background: var(--panel-3); }
+.tab-zoom-control button:disabled { opacity: .35; cursor: not-allowed; }
+.tab-zoom-control span { min-width: 42px; color: var(--text-2); text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; }
+.tab-note-inspector { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 13px; min-height: 76px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.selected-note-summary { display: flex; align-items: center; gap: 9px; min-width: 105px; margin: 0 4px 2px 0; }
+.selected-note-indicator { width: 9px; height: 30px; border-radius: 5px; background: var(--green); box-shadow: 0 0 10px rgba(99,214,143,.2); }
+.selected-note-summary strong, .selected-note-summary small { display: block; }
+.selected-note-summary strong { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+.selected-note-summary small { margin-top: 3px; color: var(--muted); font-size: 9px; }
+.tab-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--text-2); }
+.tab-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .65px; }
+.tab-field input, .tab-field select { box-sizing: border-box; min-height: 36px; width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: var(--input); color: var(--text); font: inherit; font-size: 12px; }
+.tab-field input:focus, .tab-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.tab-fret-field { width: 76px; }
+.tab-string-field { width: 145px; }
+.tab-beat-field { width: 104px; }
+.tab-duration-field { width: 90px; }
+.tab-technique-field { width: 160px; }
+.tab-note-actions { display: flex; gap: 6px; margin-bottom: 1px; }
+.tab-note-actions .mini-action { width: 36px; height: 36px; }
+.tab-note-empty { align-items: center; min-height: 64px; }
+.selected-note-placeholder { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); }
+.tab-note-empty strong, .tab-note-empty small { display: block; }
+.tab-note-empty strong { color: var(--text); font-size: 11px; }
+.tab-note-empty small { margin-top: 4px; color: var(--muted); font-size: 10px; }
+.tab-grid { overflow: auto; padding: 19px 16px 15px; scrollbar-gutter: stable; }
+.tab-grid-inner { position: relative; }
+.tab-ruler { display: flex; align-items: end; min-height: 24px; margin-bottom: 5px; }
+.tab-ruler .string-label { width: 34px; flex: 0 0 34px; align-self: center; color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .5px; }
+.tab-ruler-track { display: grid; flex: 1; min-width: 0; height: 23px; align-items: end; }
+.tab-ruler-track > span { overflow: visible; height: 18px; color: var(--muted); text-align: center; font-size: 9px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tab-ruler-track > span.beat-start { border-left: 1px solid var(--line-soft); }
+.tab-ruler-track > span.measure-start { color: var(--text); text-align: left; font-size: 10px; font-weight: 800; }
+.tab-row { min-height: 42px; }
+.tab-row .string-label { display: flex; align-items: center; gap: 5px; width: 34px; flex: 0 0 34px; color: var(--text-2); font-size: 11px; font-weight: 700; }
+.tab-row .string-label small { color: var(--muted); font-size: 8px; font-weight: 600; }
+.tab-line { height: 41px; border-top-color: var(--text-2); }
+.tab-line::after { top: 20px; background: var(--line); }
+.tab-cell { display: grid; min-height: 41px; overflow: visible; place-items: center; border-left: 1px solid transparent; }
+.tab-cell.beat-cell:not(.bar-cell) { border-left-color: var(--line-soft); }
+.tab-cell.bar-cell { border-left: 2px solid var(--line); }
+.tab-cell.has-note { cursor: pointer; }
+.tab-cell.has-note .tab-note-label { position: relative; z-index: 2; top: -1px; display: inline-flex; width: max-content; min-width: 23px; max-width: 120px; height: 25px; align-items: center; justify-content: center; overflow: visible; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.tab-cell.has-note.selected .tab-note-label { border-color: var(--green); background: var(--green); color: #102018; box-shadow: 0 0 0 3px rgba(99,214,143,.15); }
+.tab-cell.play-cell { cursor: crosshair; }
+.tab-playhead { z-index: 4; top: 18px; bottom: 20px; }
+.tab-legend { gap: 12px 19px; padding: 12px 16px; font-size: 10px; line-height: 1.5; }
+.tab-legend span:last-child { flex: 1 1 360px; }
+
+@media (max-width: 1180px) {
+  .track-rail { width: 190px; flex-basis: 190px; }
+  .editor-panel { padding-right: 20px; padding-left: 20px; }
+  .tab-note-inspector { gap: 9px; }
+  .tab-technique-field { width: 145px; }
+}
+@media (max-width: 760px) {
+  .editor-topline { min-height: 55px; padding: 0 12px; gap: 9px; }
+  .song-title-edit { min-width: 0; gap: 5px; }
+  .song-title-edit input { width: 110px; min-height: 30px; font-size: 12px; }
+  .song-title-edit input:last-child { width: 85px; }
+  .editor-tool-nav { padding: 0 10px; }
+  .editor-tab { min-height: 43px; height: 43px; padding: 0 10px; font-size: 10px; }
+  .transport-bar { top: 58px; flex-wrap: wrap; padding: 8px 10px; }
+  .transport-main { flex-wrap: wrap; gap: 8px; }
+  .transport-range { min-width: 90px; }
+  .transport-tags { display: none; }
+  .track-rail { display: flex; width: 100%; flex-basis: auto; padding: 8px; }
+  .editor-panel { padding: 15px 9px 24px; }
+  .track-heading-actions { padding-left: 0; }
+  .tab-toolbar { align-items: flex-start; flex-wrap: wrap; }
+  .notation-title-group, .tab-toolbar-actions { justify-content: space-between; width: 100%; }
+  .tab-note-inspector { align-items: flex-end; gap: 9px; padding: 10px; }
+  .selected-note-summary { width: 100%; }
+  .tab-field { flex: 1 1 90px; }
+  .tab-fret-field, .tab-beat-field, .tab-duration-field { flex-basis: 76px; }
+  .tab-string-field, .tab-technique-field { flex-basis: 130px; }
+  .tab-note-actions { margin-left: auto; }
+  .tab-grid { padding: 14px 8px 12px; }
 }
