@@ -1,34 +1,29 @@
 import * as Tone from 'tone';
 
 let masterBus = null;
-let requestedMasterVolume = 0.8;
+let masterLimiter = null;
+let requestedMasterVolume = 0.95;
 const activeSources = new Set();
 const samplePromises = new Map();
+const loadedSamples = new Map();
+const loadedDrumSamples = new Map();
 const trackBuses = new Map();
 
 const SAMPLE_NOTES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const SOUND_FOLDERS = {
-  piano: 'piano',
-  synth: null,
-  bass: 'bass',
-  kit: null,
-  drums: 'drums',
-  acoustic: 'acoustic-guitar',
-  'acoustic-guitar': 'acoustic-guitar',
-  clean: 'electric-guitar',
-  electric: 'electric-guitar',
-  'electric-guitar': 'electric-guitar',
-  overdrive: 'overdriven-guitar',
-  'overdriven-guitar': 'overdriven-guitar'
+  piano: 'piano', synth: null, bass: 'bass', kit: null, drums: 'drums',
+  acoustic: 'acoustic-guitar', 'acoustic-guitar': 'acoustic-guitar',
+  clean: 'electric-guitar', electric: 'electric-guitar', 'electric-guitar': 'electric-guitar',
+  overdrive: 'overdriven-guitar', 'overdriven-guitar': 'overdriven-guitar'
 };
 const DRUM_SAMPLES = {
   35: ['kick-01.wav'], 36: ['kick-01.wav'],
   38: ['snare-01.wav', 'snare-02.wav', 'snare-03.wav'],
   39: ['snare-02.wav', 'snare-03.wav'],
-  42: ['hihat-closed.wav'], 44: ['hihat-closed.wav'],
-  46: ['hihat-open.wav'], 49: ['crash-01.wav', 'crash-02.wav'],
-  51: ['ride-01.wav', 'ride-02.wav'],
+  42: ['hihat-closed.wav'], 44: ['hihat-closed.wav'], 46: ['hihat-open.wav'],
+  49: ['crash-01.wav', 'crash-02.wav'], 51: ['ride-01.wav', 'ride-02.wav'],
   54: ['splash-01.wav', 'splash-02.wav'], 55: ['splash-01.wav', 'splash-02.wav'],
+  56: ['ride-01.wav', 'ride-02.wav'], 57: ['crash-01.wav', 'crash-02.wav'],
   45: ['tom-01.wav'], 47: ['tom-02.wav'], 50: ['tom-03.wav']
 };
 
@@ -37,13 +32,18 @@ function clamp(value, min, max) {
 }
 
 function ensureMasterBus() {
-  if (!masterBus) masterBus = new Tone.Gain(requestedMasterVolume).toDestination();
+  if (!masterBus) {
+    masterBus = new Tone.Gain(requestedMasterVolume);
+    masterLimiter = new Tone.Limiter(-1);
+    masterBus.connect(masterLimiter);
+    masterLimiter.toDestination();
+  }
   return masterBus;
 }
 
 async function startAudio() {
   ensureMasterBus();
-  await Tone.start();
+  if (Tone.getContext().state !== 'running') await Tone.start();
 }
 
 function soundsBase() {
@@ -81,11 +81,14 @@ async function loadPitchedSample(folder, midi) {
     for (const candidate of pitchCandidates(midi)) {
       try {
         const buffer = await decodeUrl(`${soundsBase()}${folder}/${noteFilename(candidate)}.mp3`);
-        return { buffer, sourceMidi: candidate };
+        const result = { buffer, sourceMidi: candidate };
+        loadedSamples.set(key, result);
+        return result;
       } catch {
         continue;
       }
     }
+    loadedSamples.set(key, null);
     return null;
   })();
   samplePromises.set(key, task);
@@ -95,15 +98,25 @@ async function loadPitchedSample(folder, midi) {
 async function loadDrumSample(filename) {
   const key = `drum:${filename}`;
   if (samplePromises.has(key)) return samplePromises.get(key);
-  const task = decodeUrl(`${soundsBase()}drums/${filename}`).catch(() => null);
+  const task = decodeUrl(`${soundsBase()}drums/${filename}`).then(buffer => {
+    loadedDrumSamples.set(filename, buffer);
+    return buffer;
+  }).catch(() => {
+    loadedDrumSamples.set(filename, null);
+    return null;
+  });
   samplePromises.set(key, task);
   return task;
 }
 
 function getPedals(track) {
-  if (Array.isArray(track.pedals)) return track.pedals.slice(0, 3);
-  if (Array.isArray(track.plugins)) return track.plugins.slice(0, 3);
-  return [];
+  const stored = Array.isArray(track.pedals) ? track.pedals : Array.isArray(track.plugins) ? track.plugins : [];
+  return stored.slice(0, 3).map(pedal => {
+    if (pedal?.type === 'drive' && pedal.params?.tone == null) {
+      return { ...pedal, params: { ...(pedal.params || {}), drive: 0.93, tone: 0.58, output: 1.08, mix: 1 } };
+    }
+    return pedal;
+  });
 }
 
 function makePedalNodes(pedal) {
@@ -112,12 +125,29 @@ function makePedalNodes(pedal) {
   const type = pedal.type === 'overdrive' ? 'drive' : pedal.type;
   switch (type) {
     case 'drive': {
-      const distortion = new Tone.Distortion(clamp(params.drive ?? 0.38, 0, 1));
+      const inputFilter = new Tone.Filter(85, 'highpass');
+      const preEq = new Tone.EQ3(-2, 1.5, 1.5);
+      const distortion = new Tone.Distortion(clamp(params.drive ?? 0.93, 0, 1));
+      const secondStage = new Tone.Distortion(0.56);
+      try { distortion.oversample = '4x'; secondStage.oversample = '4x'; } catch { /* oversampling is optional */ }
       distortion.wet.value = clamp(params.mix ?? 1, 0, 1);
-      const output = new Tone.Gain(clamp(params.output ?? 0.82, 0, 1.5));
-      return [distortion, output];
+      secondStage.wet.value = 0.82;
+      const postEq = new Tone.EQ3(
+        clamp(params.low ?? 1.2, -12, 12),
+        clamp(params.mid ?? -3.2, -12, 12),
+        clamp(params.high ?? 1.8, -12, 12)
+      );
+      const cabinet = new Tone.Filter(clamp(3400 + clamp(params.tone ?? 0.58, 0, 1) * 3000, 2800, 6900), 'lowpass');
+      const compressor = new Tone.Compressor(-25, 5.2);
+      const output = new Tone.Gain(clamp(params.output ?? 1.08, 0, 1.8));
+      return [inputFilter, preEq, distortion, secondStage, postEq, cabinet, compressor, output];
     }
     case 'delay': {
+      if (params.mode === 'lengthen') {
+        const reverb = new Tone.Reverb({ decay: clamp(params.decay ?? 1.8, 0.3, 8), preDelay: 0.008 });
+        reverb.wet.value = clamp(params.mix ?? 0.3, 0, 0.9);
+        return [reverb];
+      }
       const delay = new Tone.FeedbackDelay(clamp(params.time ?? 0.28, 0.04, 1.5), clamp(params.feedback ?? 0.28, 0, 0.78));
       delay.wet.value = clamp(params.mix ?? 0.24, 0, 0.85);
       return [delay];
@@ -213,7 +243,7 @@ function getTrackBus(track) {
   trackGain.connect(masterBus);
   nodes.push(panner, trackGain);
 
-  const bus = { id: trackId, signature, input, output: trackGain, nodes, ready: Promise.all(ready) };
+  const bus = { id: trackId, signature, input, output: trackGain, nodes, ready: Promise.all(ready), prepared: false };
   trackBuses.set(trackId, bus);
   return bus;
 }
@@ -225,20 +255,23 @@ export async function prepareTracks(tracks = []) {
   for (const track of tracks) {
     if (track.instrumentId === 'vocals' || track.instrumentId === 'audio') continue;
     if (track.instrumentId === 'drums') {
+      const filenames = new Set();
       for (const event of track.events || []) {
         const names = DRUM_SAMPLES[Number(event.pitchMidi)] || DRUM_SAMPLES[38];
-        jobs.push(...names.map(loadDrumSample));
+        names.forEach(filename => filenames.add(filename));
       }
+      jobs.push(...[...filenames].map(loadDrumSample));
       continue;
     }
-    buses.push(getTrackBus(track));
+    const bus = getTrackBus(track);
+    buses.push(bus);
     const folder = Object.prototype.hasOwnProperty.call(SOUND_FOLDERS, track.sound) ? SOUND_FOLDERS[track.sound] : SOUND_FOLDERS.electric;
     if (!folder) continue;
-    for (const event of track.events || []) {
-      if (event.pitchMidi != null) jobs.push(loadPitchedSample(folder, Number(event.pitchMidi)));
-    }
+    const pitches = new Set((track.events || []).filter(event => event.pitchMidi != null).map(event => Number(event.pitchMidi)));
+    for (const midi of pitches) jobs.push(loadPitchedSample(folder, midi));
   }
   await Promise.all([...jobs, ...buses.map(bus => bus.ready)]);
+  buses.forEach(bus => { bus.prepared = true; });
 }
 
 export function setMasterVolume(value) {
@@ -276,54 +309,44 @@ function schedulePitchArticulation(source, technique, baseRate, midi, duration, 
   }
 }
 
-export async function playMidiNote({
-  midi,
-  duration = 0.42,
-  velocity = 0.85,
-  sound = 'overdriven-guitar',
-  audioMode = 'electric',
-  instrumentId = 'lead-guitar',
-  trackId,
-  technique = 'normal',
-  bendSemitones = 2,
-  slideSemitones = 2,
-  effects = {},
-  pedals = [],
-  plugins = [],
-  volume = 0.85,
-  time
-}) {
-  await startAudio();
+function resolveNoteSetup(options) {
+  const {
+    midi, duration = null, velocity = 0.9, sound = 'overdriven-guitar', audioMode = 'electric',
+    instrumentId = 'lead-guitar', trackId, technique = 'normal', bendSemitones = 2,
+    slideSemitones = 2, effects = {}, pedals = [], plugins = [], volume = 0.85, time
+  } = options;
   const folder = Object.prototype.hasOwnProperty.call(SOUND_FOLDERS, sound)
     ? SOUND_FOLDERS[sound]
     : (audioMode === 'acoustic' ? 'acoustic-guitar' : 'electric-guitar');
-  const noteLength = clamp(duration, 0.04, 20);
-  const velocityValue = clamp(velocity, 0.03, 1);
-  const articulationGain = technique === 'hammer-on' || technique === 'pull-off' ? 0.78 : technique === 'harmonic' ? 0.72 : 1;
-  const gainValue = clamp(effects.gain ?? 0.9, 0, 1.5) * velocityValue * articulationGain;
   const assignedPedals = Array.isArray(pedals) && pedals.length ? pedals : Array.isArray(plugins) ? plugins : [];
   const track = { id: trackId, instrumentId, sound, effects, pedals: assignedPedals, volume };
   const bus = getTrackBus(track);
-  await bus.ready;
-  const startAt = Number.isFinite(time) ? time : Tone.now() + 0.015;
-  const release = technique === 'palm-mute'
-    ? 0.035
-    : sound === 'acoustic-guitar' || sound === 'acoustic'
-      ? clamp(effects.acousticTail ?? 2.4, 0.15, 6) * 0.22
-      : clamp(effects.release ?? 0.18, 0.05, 2.5) * 0.22;
-  const attack = technique === 'hammer-on' ? 0.018 : technique === 'pull-off' ? 0.004 : 0.008;
-  const sample = folder ? await loadPitchedSample(folder, Number(midi)) : null;
+  const sampleKey = folder ? `pitch:${folder}:${Number(midi)}` : null;
+  return { midi: Number(midi), duration, velocity, folder, track, bus, sampleKey, technique, bendSemitones, slideSemitones, effects, time };
+}
+
+function startResolvedNote(setup, sample) {
+  const { midi, duration, velocity, folder, bus, technique, bendSemitones, slideSemitones, effects, time } = setup;
+  const startAt = Number.isFinite(time) ? time : Tone.now() + 0.012;
+  const velocityValue = clamp(velocity, 0.03, 1);
+  const articulationGain = technique === 'hammer-on' || technique === 'pull-off' ? 0.82 : technique === 'harmonic' ? 0.78 : 1;
+  const gainValue = clamp(effects.gain ?? 1.15, 0, 1.8) * 1.3 * Math.sqrt(velocityValue) * articulationGain;
+  const isAcoustic = setup.track.sound === 'acoustic-guitar' || setup.track.sound === 'acoustic';
+  const release = technique === 'palm-mute' ? 0.018 : isAcoustic ? 0.12 : clamp(effects.release ?? 0.18, 0.04, 2.5) * 0.12;
+  const attack = technique === 'hammer-on' ? 0.012 : technique === 'pull-off' ? 0.003 : 0.004;
 
   if (sample?.buffer) {
     const source = new Tone.ToneBufferSource(sample.buffer);
     const noteGain = new Tone.Gain(gainValue);
-    const baseRate = Math.pow(2, (Number(midi) - sample.sourceMidi) / 12);
+    const baseRate = Math.pow(2, (midi - sample.sourceMidi) / 12);
+    const naturalLength = sample.buffer.duration || 3;
+    const requestedLength = duration != null && Number.isFinite(Number(duration)) ? clamp(duration, 0.04, 20) : naturalLength;
+    const finalLength = Math.min(naturalLength, technique === 'palm-mute' ? Math.min(requestedLength, 0.13) : requestedLength);
     source.fadeIn = attack;
-    source.fadeOut = release;
+    source.fadeOut = Math.min(release, Math.max(0.012, finalLength * 0.32));
     source.connect(noteGain);
     noteGain.connect(bus.input);
-    schedulePitchArticulation(source, technique, baseRate, midi, noteLength, bendSemitones, slideSemitones, startAt);
-    const finalLength = technique === 'palm-mute' ? Math.min(noteLength, 0.13) : noteLength;
+    schedulePitchArticulation(source, technique, baseRate, midi, finalLength, bendSemitones, slideSemitones, startAt);
     source.onended = () => {
       activeSources.delete(source);
       try { source.dispose(); } catch { /* already disposed */ }
@@ -336,16 +359,33 @@ export async function playMidiNote({
   }
 
   const synth = new Tone.Synth({
-    oscillator: { type: 'triangle' },
-    envelope: { attack, decay: 0.12, sustain: 0.35, release: Math.max(0.05, release) }
+    oscillator: { type: 'sawtooth' },
+    envelope: { attack, decay: 0.16, sustain: 0.48, release: Math.max(0.06, release) }
   });
   synth.connect(bus.input);
-  synth.triggerAttackRelease(Tone.Frequency(Number(midi), 'midi'), noteLength, startAt, gainValue);
-  const cleanupDelay = Math.max(0, startAt - Tone.now()) + noteLength + release + 0.5;
-  window.setTimeout(() => {
-    try { synth.dispose(); } catch { /* already disposed */ }
-  }, Math.ceil(cleanupDelay * 1000));
-  synth._miChordsCleanup = cleanup;
+  const synthLength = duration != null && Number.isFinite(Number(duration)) ? clamp(duration, 0.04, 20) : 3;
+  synth.triggerAttackRelease(Tone.Frequency(midi, 'midi'), synthLength, startAt, gainValue);
+  const cleanupDelay = Math.max(0, startAt - Tone.now()) + synthLength + release + 0.5;
+  window.setTimeout(() => { try { synth.dispose(); } catch { /* already disposed */ } }, Math.ceil(cleanupDelay * 1000));
+}
+
+async function playMidiNoteAsync(options) {
+  await startAudio();
+  const setup = resolveNoteSetup(options);
+  await setup.bus.ready;
+  const sample = setup.folder ? await loadPitchedSample(setup.folder, setup.midi) : null;
+  setup.bus.prepared = true;
+  startResolvedNote(setup, sample);
+}
+
+export function playMidiNote(options) {
+  const setup = resolveNoteSetup(options);
+  const cachedSampleReady = !setup.folder || loadedSamples.has(setup.sampleKey);
+  if (setup.bus.prepared && cachedSampleReady && Tone.getContext().state === 'running') {
+    startResolvedNote(setup, setup.folder ? loadedSamples.get(setup.sampleKey) : null);
+    return Promise.resolve();
+  }
+  return playMidiNoteAsync(options);
 }
 
 export function prepareTransport(bpm) {
@@ -374,7 +414,7 @@ export function stopAllNotes() {
   transport.cancel(0);
   const now = Tone.now();
   for (const source of activeSources) {
-    try { source.stop(now); } catch { /* source may already have stopped */ }
+    try { source.stop(now); } catch { /* source may have already stopped */ }
   }
   activeSources.clear();
 }
@@ -416,27 +456,43 @@ export async function toAnalysisWav(file, targetRate = 22050) {
   return new File([pcm], `${file.name.replace(/\.[^.]+$/, '') || 'audio'}-analysis.wav`, { type: 'audio/wav' });
 }
 
-export async function playDrumHit(midi, velocity = 0.85, volume = 0.85, time) {
+function startDrumBuffer(buffer, velocity, volume, time) {
+  const startAt = Number.isFinite(time) ? time : Tone.now() + 0.012;
+  const source = new Tone.ToneBufferSource(buffer);
+  const output = new Tone.Gain(clamp(velocity, 0, 1) * clamp(volume, 0, 1.5) * 1.28);
+  source.connect(output);
+  output.connect(masterBus);
+  source.onended = () => {
+    activeSources.delete(source);
+    try { source.dispose(); } catch { /* already disposed */ }
+    try { output.dispose(); } catch { /* already disposed */ }
+  };
+  activeSources.add(source);
+  source.start(startAt);
+}
+
+async function playDrumHitAsync(midi, velocity, volume, time) {
   await startAudio();
   const candidates = DRUM_SAMPLES[Number(midi)] || DRUM_SAMPLES[38];
   const filename = candidates[Math.floor(Math.random() * candidates.length)];
   const buffer = await loadDrumSample(filename);
-  const startAt = Number.isFinite(time) ? time : Tone.now() + 0.015;
   if (buffer) {
-    const source = new Tone.ToneBufferSource(buffer);
-    const output = new Tone.Gain(clamp(velocity, 0, 1) * clamp(volume, 0, 1));
-    source.connect(output);
-    output.connect(masterBus);
-    source.onended = () => {
-      activeSources.delete(source);
-      try { source.dispose(); } catch { /* already disposed */ }
-      try { output.dispose(); } catch { /* already disposed */ }
-    };
-    activeSources.add(source);
-    source.start(startAt);
+    startDrumBuffer(buffer, velocity, volume, time);
     return;
   }
   const kick = new Tone.MembraneSynth().connect(masterBus);
-  kick.triggerAttackRelease(Number(midi) === 36 ? 'C2' : 'G2', 0.22, startAt, clamp(velocity * volume, 0, 1));
+  kick.triggerAttackRelease(Number(midi) === 36 ? 'C2' : 'G2', 0.22, Number.isFinite(time) ? time : Tone.now() + 0.012, clamp(velocity * volume, 0, 1));
   window.setTimeout(() => { try { kick.dispose(); } catch { /* already disposed */ } }, 500);
+}
+
+export function playDrumHit(midi, velocity = 0.9, volume = 0.85, time) {
+  const candidates = DRUM_SAMPLES[Number(midi)] || DRUM_SAMPLES[38];
+  const filename = candidates[Math.floor(Math.random() * candidates.length)];
+  if (loadedDrumSamples.has(filename) && masterBus && Tone.getContext().state === 'running') {
+    const buffer = loadedDrumSamples.get(filename);
+    if (buffer) startDrumBuffer(buffer, velocity, volume, time);
+    else playDrumHitAsync(midi, velocity, volume, time);
+    return;
+  }
+  return playDrumHitAsync(midi, velocity, volume, time);
 }

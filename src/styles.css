@@ -910,11 +910,6 @@ input::placeholder, textarea::placeholder { font-size: 12px; }
 .notation-label { font-size: 11px; letter-spacing: .9px; }
 .notation-meta, .tab-count-meta { margin: 0; color: var(--muted); font-size: 11px; }
 .tab-count-meta { white-space: nowrap; }
-.tab-zoom-control { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
-.tab-zoom-control button { display: grid; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; font-size: 17px; line-height: 1; }
-.tab-zoom-control button:hover:not(:disabled) { background: var(--panel-3); }
-.tab-zoom-control button:disabled { opacity: .35; cursor: not-allowed; }
-.tab-zoom-control span { min-width: 42px; color: var(--text-2); text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; }
 .tab-note-inspector { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 13px; min-height: 76px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 .selected-note-summary { display: flex; align-items: center; gap: 9px; min-width: 105px; margin: 0 4px 2px 0; }
 .selected-note-indicator { width: 9px; height: 30px; border-radius: 5px; background: var(--green); box-shadow: 0 0 10px rgba(99,214,143,.2); }
@@ -991,3 +986,221 @@ input::placeholder, textarea::placeholder { font-size: 12px; }
   .tab-note-actions { margin-left: auto; }
   .tab-grid { padding: 14px 8px 12px; }
 }
+
+/* Sheet-style notation: measures wrap into systems instead of one endless horizontal timeline. */
+.tab-grid {
+  overflow: visible;
+  padding: 14px 18px 10px;
+  scrollbar-gutter: auto;
+}
+.tab-grid-inner {
+  position: relative;
+  width: 100%;
+  min-width: 0 !important;
+}
+.tab-system {
+  --playhead-progress: 0;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0 15px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.tab-system + .tab-system { margin-top: 6px; }
+.tab-system-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 0 4px 50px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .35px;
+}
+.tab-system-caption small { color: var(--muted); font-size: 8px; font-weight: 500; }
+.tab-ruler { display: flex; align-items: end; min-height: 23px; margin-bottom: 3px; }
+.tab-ruler .string-label {
+  display: flex;
+  align-items: center;
+  width: 50px;
+  flex: 0 0 50px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .55px;
+}
+.tab-ruler-track { display: grid; flex: 1; min-width: 0; height: 22px; align-items: end; }
+.tab-ruler-track > span {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  overflow: visible;
+  min-width: 0;
+  height: 19px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tab-ruler-track > span.measure-start {
+  justify-content: flex-start;
+  padding-left: 4px;
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 800;
+}
+.tab-row { display: flex; align-items: center; min-height: 36px; }
+.tab-row .string-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 50px;
+  flex: 0 0 50px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.tab-row .string-label small { color: var(--muted); font-size: 8px; font-weight: 600; }
+.tab-line {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  height: 35px;
+  border-top: 1px solid var(--text-2);
+}
+.tab-line::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  top: 17px;
+  height: 1px;
+  background: color-mix(in srgb, var(--text-2) 85%, transparent);
+  pointer-events: none;
+}
+.tab-cell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  min-width: 0;
+  min-height: 35px;
+  overflow: visible;
+  place-items: center;
+  padding: 0;
+  border-left: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.tab-cell.beat-cell:not(.bar-cell) { border-left-color: var(--line-soft); }
+.tab-cell.bar-cell { border-left: 2px solid var(--line); }
+.tab-cell.has-note { cursor: pointer; }
+.tab-cell.has-note .tab-note-label {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  width: max-content;
+  min-width: 24px;
+  max-width: 132px;
+  min-height: 25px;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0,0,0,.24);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc(11px * var(--tab-zoom-scale, 1));
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+.tab-cell.has-note.selected .tab-note-label {
+  border-color: var(--green);
+  background: var(--green);
+  color: #102018;
+  box-shadow: 0 0 0 3px rgba(99,214,143,.18);
+}
+.tab-cell.play-cell { cursor: crosshair; }
+.tab-system-playhead {
+  position: absolute;
+  z-index: 2;
+  top: 31px;
+  bottom: 14px;
+  left: calc(50px + (100% - 50px) * var(--playhead-progress));
+  width: 2px;
+  border-radius: 2px;
+  background: #64d99b;
+  box-shadow: 0 0 8px rgba(100,217,155,.45);
+  pointer-events: none;
+}
+.tab-system-playhead i {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #64d99b;
+  border-radius: 50%;
+  background: var(--panel);
+}
+.tab-auto-length { width: 130px; min-height: 36px; justify-content: center; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.tab-auto-length strong { color: var(--green); font-size: 12px; line-height: 1; }
+.tab-auto-length small { color: var(--muted); font-size: 8px; white-space: nowrap; }
+.tab-duration-field { display: none !important; }
+
+/* Drum kit notation uses dedicated percussion lanes; the pad palette stays optional. */
+.drum-notation-card .drum-notation { padding-top: 10px; }
+.drum-system .tab-system-caption { padding-left: 92px; }
+.drum-system .tab-ruler .string-label { width: 92px; flex-basis: 92px; }
+.drum-row { min-height: 31px; }
+.drum-row .drum-lane-label { width: 92px; flex-basis: 92px; font-size: 10px; font-weight: 650; }
+.drum-row .tab-line { height: 30px; border-top-color: var(--line); }
+.drum-row .tab-line::after { top: 14px; background: var(--line); }
+.drum-row .tab-cell { min-height: 30px; }
+.drum-row .tab-cell.has-note .drum-note-symbol {
+  min-width: 21px;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+.drum-row .tab-cell.has-note .drum-note-symbol.cymbal { border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 17px; }
+.drum-row .tab-cell.has-note.selected .drum-note-symbol { border-color: var(--green); background: var(--green); color: #102018; }
+.drum-row .tab-cell.has-note.selected .drum-note-symbol.cymbal { background: transparent; color: var(--green); }
+.drum-system .tab-system-playhead { left: calc(92px + (100% - 92px) * var(--playhead-progress)); }
+.drum-pads { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); padding: 12px 15px; border-top: 1px solid var(--line); }
+.stompbox-mode-select { display: flex; flex-direction: column; gap: 5px; margin: 0 0 12px; }
+.stompbox-mode-select > span { color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .65px; }
+.stompbox-mode-select select { width: 100%; min-height: 31px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); color: var(--text); font-size: 10px; }
+
+@media (max-width: 760px) {
+  .tab-grid { padding: 12px 8px 8px; }
+  .tab-system-caption { padding-left: 42px; }
+  .tab-ruler .string-label, .tab-row .string-label { width: 42px; flex-basis: 42px; }
+  .tab-row .string-label { font-size: 10px; }
+  .tab-system-playhead { left: calc(42px + (100% - 42px) * var(--playhead-progress)); }
+  .tab-note-inspector { align-items: flex-end; gap: 8px; }
+  .tab-auto-length { flex: 1 1 120px; }
+  .drum-system .tab-system-caption { padding-left: 76px; }
+  .drum-system .tab-ruler .string-label, .drum-row .drum-lane-label { width: 76px; flex-basis: 76px; font-size: 9px; }
+  .drum-system .tab-system-playhead { left: calc(76px + (100% - 76px) * var(--playhead-progress)); }
+  .drum-pads { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 9px; gap: 6px; }
+}
+
+/* The editor has its own track rail, so hide the duplicate workspace sidebar there. */
+.editor-shell .sidebar { display: none; }
+.editor-shell .workspace { min-height: calc(100vh - 64px); }
+.editor-shell .main-content { width: 100%; }

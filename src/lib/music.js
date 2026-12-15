@@ -87,10 +87,10 @@ function defaultTrack(instrument) {
     id: createId('track'), instrumentId: instrument.id, name: instrument.name,
     notation: instrument.notation, tuningName: guitar ? 'Standard E' : bass ? 'Standard Bass' : undefined,
     tuning: guitar ? [...GUITAR_TUNINGS['Standard E']] : bass ? [28, 33, 38, 43] : undefined,
-    muted: instrument.id === 'lead-guitar', solo: false, volume: 0.85, stemMuted: false, notesMuted: false,
+    muted: false, solo: false, volume: 0.85, stemMuted: false, notesMuted: false,
     sound: guitar ? 'overdriven-guitar' : bass ? 'bass' : instrument.id === 'piano' ? 'piano' : instrument.id === 'drums' ? 'drums' : 'kit',
     audioMode: guitar ? 'electric' : bass ? 'electric' : undefined,
-    effects: { gain: 0.9, acousticTail: 2.4, release: 0.42, reverb: 0.12 },
+    effects: { gain: 1.15, acousticTail: 2.4, release: 0.42, reverb: 0.12 },
     pedals: [],
     events: [], audioAssetId: null, audioName: '', visible: true
   };
