@@ -344,7 +344,7 @@ function App() {
     setSelectedEventId(null);
   }, [selectedTrack, selectedEvent, patchTrack]);
 
-  const auditionEvent = (track, event, scheduledTime, automaticDuration = null) => {
+  const auditionEvent = (track, event, scheduledTime, automaticDuration = null, preview = false) => {
     if (track.instrumentId === 'vocals' || notesMuted) return;
     if (track.instrumentId === 'drums') {
       playDrumHit(event.pitchMidi || 36, event.velocity || 0.9, track.volume ?? 0.85, scheduledTime);
@@ -365,7 +365,8 @@ function App() {
       effects: track.effects || {},
       pedals: track.pedals?.length ? track.pedals : track.plugins || [],
       volume: track.volume ?? 0.85,
-      time: scheduledTime
+      time: scheduledTime,
+      preview
     });
   };
   playbackFlagsRef.current = { song, notesMuted };
@@ -921,10 +922,27 @@ function GuitarTabView({ track, song, selectedEventId, selectedEvent, setSelecte
   const lineCount = Math.ceil(bars / barsPerLine);
   const slotsPerBar = 16;
   const eventAt = new Map(events.map(event => [`${event.string || 1}:${Math.round((event.startBeat || 0) * 4)}`, event]));
+  const nextEventById = new Map();
+  const orderedEvents = events.slice().sort((a, b) => Number(a.startBeat || 0) - Number(b.startBeat || 0));
+  const lastEventByString = new Map();
+  orderedEvents.forEach(current => {
+    const string = Number(current.string || 1);
+    const previous = lastEventByString.get(string);
+    if (previous) nextEventById.set(previous.id, current);
+    lastEventByString.set(string, current);
+  });
   const selectedString = selectedEvent ? Math.max(1, Math.min(tuning.length, Number(selectedEvent.string || 1))) : 1;
   const selectedOpenMidi = tuning[tuning.length - selectedString];
   const selectedFret = selectedEvent ? Math.max(0, Math.min(36, getFretForEvent(selectedEvent, track) ?? 0)) : 0;
   const updateSelected = patch => selectedEvent && patchEvent(track.id, selectedEvent.id, patch);
+  const auditionRef = useRef(auditionEvent);
+  auditionRef.current = auditionEvent;
+  const dragStateRef = useRef(null);
+  const didDragRef = useRef(false);
+  useEffect(() => {
+    if (!selectedEvent || mode !== 'edit') return;
+    auditionRef.current?.(track, selectedEvent, undefined, 0.95, true);
+  }, [selectedEvent?.id, selectedEvent?.pitchMidi, selectedEvent?.startBeat, selectedEvent?.string, selectedEvent?.technique, selectedEvent?.bendSemitones, selectedEvent?.slideSemitones, selectedEvent?.velocity, mode]);
   const updateFret = raw => {
     const fret = Math.max(0, Math.min(36, Number(raw) || 0));
     updateSelected({ pitchMidi: selectedOpenMidi + fret });
@@ -953,6 +971,50 @@ function GuitarTabView({ track, song, selectedEventId, selectedEvent, setSelecte
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedEvent, mode, selectedOpenMidi, patchEvent, track.id, deleteSelectedEvent]);
 
+  const handleGridPointerDown = pointerEvent => {
+    if (mode !== 'edit' || pointerEvent.button !== 0) return;
+    const cell = pointerEvent.target.closest?.('.tab-cell');
+    const eventId = cell?.dataset?.eventId;
+    const note = events.find(item => item.id === eventId);
+    if (!note) return;
+    pointerEvent.preventDefault();
+    didDragRef.current = false;
+    const slot = Math.round(Number(note.startBeat || 0) * 4);
+    dragStateRef.current = { pointerId: pointerEvent.pointerId, eventId, fret: getFretForEvent(note, track) ?? 0, lastSlot: slot, lastString: Number(note.string || 1) };
+    setSelectedEventId(eventId);
+    pointerEvent.currentTarget.setPointerCapture?.(pointerEvent.pointerId);
+  };
+  const handleGridPointerMove = pointerEvent => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== pointerEvent.pointerId || mode !== 'edit') return;
+    const pointed = document.elementFromPoint(pointerEvent.clientX, pointerEvent.clientY);
+    const cell = pointed?.closest?.('.tab-cell');
+    if (!cell) return;
+    const slot = Number(cell.dataset.slotIndex);
+    const string = Number(cell.dataset.stringNumber);
+    if (!Number.isFinite(slot) || !Number.isFinite(string) || string < 1 || string > tuning.length) return;
+    if (slot === drag.lastSlot && string === drag.lastString) return;
+    const occupied = events.some(item => item.id !== drag.eventId && Number(item.string || 1) === string && Math.round(Number(item.startBeat || 0) * 4) === slot);
+    if (occupied) return;
+    const fret = Math.max(0, Math.min(36, Number(drag.fret) || 0));
+    const openMidi = tuning[tuning.length - string];
+    patchEvent(track.id, drag.eventId, { startBeat: slot / 4, string, pitchMidi: openMidi + fret });
+    drag.lastSlot = slot;
+    drag.lastString = string;
+    didDragRef.current = true;
+  };
+  const handleGridPointerUp = pointerEvent => {
+    if (dragStateRef.current?.pointerId !== pointerEvent.pointerId) return;
+    dragStateRef.current = null;
+    window.setTimeout(() => { if (!dragStateRef.current) didDragRef.current = false; }, 0);
+  };
+  const handleGridClickCapture = clickEvent => {
+    if (!didDragRef.current) return;
+    didDragRef.current = false;
+    clickEvent.preventDefault();
+    clickEvent.stopPropagation();
+  };
+
   const playheadLine = Math.max(0, Math.min(lineCount - 1, Math.floor(playBeat / (barsPerLine * 4))));
   const activeSystemRef = useRef(null);
   useEffect(() => {
@@ -979,7 +1041,7 @@ function GuitarTabView({ track, song, selectedEventId, selectedEvent, setSelecte
       <div className="tab-note-actions"><button className="mini-action" title="Play selected note" aria-label="Play selected note" onClick={() => auditionEvent(track, selectedEvent)}><Play size={15}/></button><button className="mini-action danger" title="Delete selected note" aria-label="Delete selected note" onClick={deleteSelectedEvent}><Trash2 size={15}/></button></div>
     </div> : <div className="tab-note-inspector tab-note-empty"><span className="selected-note-placeholder"><Music2 size={17}/></span><div><strong>No note selected</strong><small>Click a fret number to edit it, or click an empty string position to add a note.</small></div></div>}
 
-    <div className="tab-grid" aria-label="Editable guitar tablature">
+    <div className="tab-grid" aria-label="Editable guitar tablature" onPointerDown={handleGridPointerDown} onPointerMove={handleGridPointerMove} onPointerUp={handleGridPointerUp} onPointerCancel={handleGridPointerUp} onClickCapture={handleGridClickCapture}>
       <div className="tab-grid-inner">
         {Array.from({ length: lineCount }, (_, lineIndex) => {
           const firstBar = lineIndex * barsPerLine;
@@ -1003,12 +1065,19 @@ function GuitarTabView({ track, song, selectedEventId, selectedEvent, setSelecte
                 const event = eventAt.get(`${stringNumber}:${globalSlot}`);
                 const fret = event ? getFretForEvent(event, track) : null;
                 const selected = event?.id === selectedEventId;
+                const nextSameString = event ? nextEventById.get(event.id) : null;
+                const noteEndBeat = event ? nextSameString
+                  ? Number(nextSameString.startBeat)
+                  : Number(event.startBeat || 0) + (3 * song.bpm / 60) : 0;
+                const notePlaying = Boolean(event && mode === 'play' && playing && playBeat >= Number(event.startBeat || 0) && playBeat < noteEndBeat);
                 const clickCell = () => {
                   if (mode === 'play') { seek(beatsToSeconds(globalSlot / 4, song.bpm)); return; }
-                  if (event) setSelectedEventId(event.id);
-                  else addEvent({ startBeat: globalSlot / 4, durationBeats: 0.5, string: stringNumber, pitchMidi: openMidi });
+                  if (event) {
+                    if (event.id === selectedEventId) auditionRef.current?.(track, event, undefined, 0.95, true);
+                    else setSelectedEventId(event.id);
+                  } else addEvent({ startBeat: globalSlot / 4, durationBeats: 0.5, string: stringNumber, pitchMidi: openMidi });
                 };
-                return <div key={slot} role="button" tabIndex={0} className={cx('tab-cell', slot % slotsPerBar === 0 && 'bar-cell', slot % 4 === 0 && 'beat-cell', event && 'has-note', selected && 'selected', mode === 'play' && 'play-cell')} onClick={clickCell} onKeyDown={key => { if (key.key === 'Enter' || key.key === ' ') { key.preventDefault(); clickCell(); } }} aria-label={event ? `${midiName(event.pitchMidi)}, fret ${fret}, string ${stringNumber}, beat ${globalSlot / 4 + 1}` : `String ${stringNumber}, beat ${globalSlot / 4 + 1}, ${mode === 'play' ? 'seek' : 'add note'}`} title={event ? `${midiName(event.pitchMidi)} · fret ${fret} · ${event.technique || 'normal'}` : `Beat ${globalSlot / 4 + 1} · ${mode === 'play' ? 'seek here' : 'add note'}`}>
+                return <div key={slot} role="button" tabIndex={0} data-slot-index={globalSlot} data-string-number={stringNumber} data-event-id={event?.id || ''} className={cx('tab-cell', slot % slotsPerBar === 0 && 'bar-cell', slot % 4 === 0 && 'beat-cell', event && 'has-note', selected && 'selected', notePlaying && 'playing-note', mode === 'play' && 'play-cell')} onClick={clickCell} onKeyDown={key => { if (key.key === 'Enter' || key.key === ' ') { key.preventDefault(); clickCell(); } }} aria-label={event ? `${midiName(event.pitchMidi)}, fret ${fret}, string ${stringNumber}, beat ${globalSlot / 4 + 1}` : `String ${stringNumber}, beat ${globalSlot / 4 + 1}, ${mode === 'play' ? 'seek' : 'add note'}`} title={event ? `${midiName(event.pitchMidi)} · fret ${fret} · ${event.technique || 'normal'}` : `Beat ${globalSlot / 4 + 1} · ${mode === 'play' ? 'seek here' : 'add note'}`}>
                   {event && <span className="tab-note-label">{tabEventLabel(event, fret)}</span>}
                 </div>;
               })}</div></div>;

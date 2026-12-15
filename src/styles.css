@@ -1204,3 +1204,57 @@ input::placeholder, textarea::placeholder { font-size: 12px; }
 .editor-shell .sidebar { display: none; }
 .editor-shell .workspace { min-height: calc(100vh - 64px); }
 .editor-shell .main-content { width: 100%; }
+
+/* Clear single-line string notation, draggable notes, and strong playback focus. */
+.tab-line,
+.drum-row .tab-line {
+  border-top: 0 !important;
+}
+.tab-line::after {
+  content: '' !important;
+  display: block !important;
+  left: 0;
+  right: 0;
+  top: 17px;
+  height: 1.5px;
+  background: color-mix(in srgb, var(--text-2) 86%, transparent);
+  pointer-events: none;
+}
+.drum-row .tab-line::after {
+  top: 14px;
+  background: color-mix(in srgb, var(--text-2) 74%, transparent);
+}
+.tab-cell.has-note {
+  cursor: grab;
+  touch-action: none;
+}
+.tab-cell.has-note .tab-note-label {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 2px solid #303842 !important;
+  border-radius: 5px;
+  background: #f5f7fa !important;
+  color: #141a21 !important;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, .48), 0 0 0 2px rgba(255, 255, 255, .2);
+  font-size: calc(12px * var(--tab-zoom-scale, 1));
+  font-weight: 950;
+}
+.tab-cell.has-note.selected .tab-note-label {
+  border-color: #e5fff2 !important;
+  background: #35cf8b !important;
+  color: #07180f !important;
+  box-shadow: 0 0 0 3px rgba(53, 207, 139, .25), 0 2px 7px rgba(0, 0, 0, .4);
+}
+.tab-cell.playing-note .tab-note-label {
+  border-color: #fff !important;
+  background: #ffe27a !important;
+  color: #191919 !important;
+  box-shadow: 0 0 0 3px rgba(255, 226, 122, .34), 0 2px 9px rgba(0, 0, 0, .45);
+  transform: scale(1.13);
+}
+.tab-cell.playing-note.selected .tab-note-label {
+  border-color: #fff !important;
+  background: #ffe27a !important;
+  color: #191919 !important;
+}

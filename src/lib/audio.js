@@ -4,6 +4,9 @@ let masterBus = null;
 let masterLimiter = null;
 let requestedMasterVolume = 0.95;
 const activeSources = new Set();
+const previewSources = new Set();
+let previewSequence = 0;
+const MASTER_PRE_GAIN = 1.55;
 const samplePromises = new Map();
 const loadedSamples = new Map();
 const loadedDrumSamples = new Map();
@@ -33,7 +36,7 @@ function clamp(value, min, max) {
 
 function ensureMasterBus() {
   if (!masterBus) {
-    masterBus = new Tone.Gain(requestedMasterVolume);
+    masterBus = new Tone.Gain(requestedMasterVolume * MASTER_PRE_GAIN);
     masterLimiter = new Tone.Limiter(-1);
     masterBus.connect(masterLimiter);
     masterLimiter.toDestination();
@@ -237,7 +240,7 @@ function getTrackBus(track) {
   }
 
   const panner = new Tone.Panner(clamp(effects.pan ?? 0, -1, 1));
-  const trackGain = new Tone.Gain(clamp(track.volume ?? 0.85, 0, 1.5));
+  const trackGain = new Tone.Gain(clamp(track.volume ?? 0.85, 0, 1.5) * 1.18);
   tail.connect(panner);
   panner.connect(trackGain);
   trackGain.connect(masterBus);
@@ -274,9 +277,17 @@ export async function prepareTracks(tracks = []) {
   buses.forEach(bus => { bus.prepared = true; });
 }
 
+export function stopPreviewNotes() {
+  const stopAt = Tone.now() + 0.008;
+  for (const source of previewSources) {
+    try { source.stop(stopAt); } catch { /* source may already be stopping */ }
+  }
+  previewSources.clear();
+}
+
 export function setMasterVolume(value) {
   requestedMasterVolume = clamp(value, 0, 1);
-  if (masterBus) masterBus.gain.rampTo(requestedMasterVolume, 0.025);
+  if (masterBus) masterBus.gain.rampTo(requestedMasterVolume * MASTER_PRE_GAIN, 0.025);
 }
 
 function schedulePitchArticulation(source, technique, baseRate, midi, duration, bendSemitones, slideSemitones, time) {
@@ -313,7 +324,7 @@ function resolveNoteSetup(options) {
   const {
     midi, duration = null, velocity = 0.9, sound = 'overdriven-guitar', audioMode = 'electric',
     instrumentId = 'lead-guitar', trackId, technique = 'normal', bendSemitones = 2,
-    slideSemitones = 2, effects = {}, pedals = [], plugins = [], volume = 0.85, time
+    slideSemitones = 2, effects = {}, pedals = [], plugins = [], volume = 0.85, time, preview = false
   } = options;
   const folder = Object.prototype.hasOwnProperty.call(SOUND_FOLDERS, sound)
     ? SOUND_FOLDERS[sound]
@@ -322,17 +333,17 @@ function resolveNoteSetup(options) {
   const track = { id: trackId, instrumentId, sound, effects, pedals: assignedPedals, volume };
   const bus = getTrackBus(track);
   const sampleKey = folder ? `pitch:${folder}:${Number(midi)}` : null;
-  return { midi: Number(midi), duration, velocity, folder, track, bus, sampleKey, technique, bendSemitones, slideSemitones, effects, time };
+  return { midi: Number(midi), duration, velocity, folder, track, bus, sampleKey, technique, bendSemitones, slideSemitones, effects, time, preview };
 }
 
 function startResolvedNote(setup, sample) {
-  const { midi, duration, velocity, folder, bus, technique, bendSemitones, slideSemitones, effects, time } = setup;
+  const { midi, duration, velocity, folder, bus, technique, bendSemitones, slideSemitones, effects, time, preview } = setup;
   const startAt = Number.isFinite(time) ? time : Tone.now() + 0.012;
   const velocityValue = clamp(velocity, 0.03, 1);
   const articulationGain = technique === 'hammer-on' || technique === 'pull-off' ? 0.82 : technique === 'harmonic' ? 0.78 : 1;
-  const gainValue = clamp(effects.gain ?? 1.15, 0, 1.8) * 1.3 * Math.sqrt(velocityValue) * articulationGain;
+  const gainValue = clamp(effects.gain ?? 1.25, 0, 1.8) * 1.45 * Math.sqrt(velocityValue) * articulationGain;
   const isAcoustic = setup.track.sound === 'acoustic-guitar' || setup.track.sound === 'acoustic';
-  const release = technique === 'palm-mute' ? 0.018 : isAcoustic ? 0.12 : clamp(effects.release ?? 0.18, 0.04, 2.5) * 0.12;
+  const release = technique === 'palm-mute' ? 0.018 : isAcoustic ? 0.5 : clamp(effects.release ?? 0.5, 0.04, 2.5) * 0.5;
   const attack = technique === 'hammer-on' ? 0.012 : technique === 'pull-off' ? 0.003 : 0.004;
 
   if (sample?.buffer) {
@@ -343,16 +354,20 @@ function startResolvedNote(setup, sample) {
     const requestedLength = duration != null && Number.isFinite(Number(duration)) ? clamp(duration, 0.04, 20) : naturalLength;
     const finalLength = Math.min(naturalLength, technique === 'palm-mute' ? Math.min(requestedLength, 0.13) : requestedLength);
     source.fadeIn = attack;
-    source.fadeOut = Math.min(release, Math.max(0.012, finalLength * 0.32));
+    source.fadeOut = duration == null
+      ? Math.min(0.5, Math.max(0.025, finalLength * 0.2))
+      : Math.min(0.06, Math.max(0.012, finalLength * 0.18));
     source.connect(noteGain);
     noteGain.connect(bus.input);
     schedulePitchArticulation(source, technique, baseRate, midi, finalLength, bendSemitones, slideSemitones, startAt);
     source.onended = () => {
       activeSources.delete(source);
+      previewSources.delete(source);
       try { source.dispose(); } catch { /* already disposed */ }
       try { noteGain.dispose(); } catch { /* already disposed */ }
     };
     activeSources.add(source);
+    if (preview) previewSources.add(source);
     source.start(startAt);
     source.stop(startAt + finalLength);
     return;
@@ -369,23 +384,26 @@ function startResolvedNote(setup, sample) {
   window.setTimeout(() => { try { synth.dispose(); } catch { /* already disposed */ } }, Math.ceil(cleanupDelay * 1000));
 }
 
-async function playMidiNoteAsync(options) {
+async function playMidiNoteAsync(options, previewToken = null) {
   await startAudio();
   const setup = resolveNoteSetup(options);
   await setup.bus.ready;
   const sample = setup.folder ? await loadPitchedSample(setup.folder, setup.midi) : null;
+  if (setup.preview && previewToken !== previewSequence) return;
   setup.bus.prepared = true;
   startResolvedNote(setup, sample);
 }
 
 export function playMidiNote(options) {
   const setup = resolveNoteSetup(options);
+  const previewToken = setup.preview ? ++previewSequence : null;
+  if (setup.preview) stopPreviewNotes();
   const cachedSampleReady = !setup.folder || loadedSamples.has(setup.sampleKey);
   if (setup.bus.prepared && cachedSampleReady && Tone.getContext().state === 'running') {
     startResolvedNote(setup, setup.folder ? loadedSamples.get(setup.sampleKey) : null);
     return Promise.resolve();
   }
-  return playMidiNoteAsync(options);
+  return playMidiNoteAsync(options, previewToken);
 }
 
 export function prepareTransport(bpm) {
@@ -409,6 +427,7 @@ export function getTransportPosition() {
 }
 
 export function stopAllNotes() {
+  previewSequence += 1;
   const transport = Tone.getTransport();
   transport.stop();
   transport.cancel(0);
@@ -417,6 +436,7 @@ export function stopAllNotes() {
     try { source.stop(now); } catch { /* source may have already stopped */ }
   }
   activeSources.clear();
+  previewSources.clear();
 }
 
 export async function decodeAudioFile(file) {
@@ -459,7 +479,7 @@ export async function toAnalysisWav(file, targetRate = 22050) {
 function startDrumBuffer(buffer, velocity, volume, time) {
   const startAt = Number.isFinite(time) ? time : Tone.now() + 0.012;
   const source = new Tone.ToneBufferSource(buffer);
-  const output = new Tone.Gain(clamp(velocity, 0, 1) * clamp(volume, 0, 1.5) * 1.28);
+  const output = new Tone.Gain(clamp(velocity, 0, 1) * clamp(volume, 0, 1.5) * 1.65);
   source.connect(output);
   output.connect(masterBus);
   source.onended = () => {
