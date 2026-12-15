@@ -88,8 +88,10 @@ function defaultTrack(instrument) {
     notation: instrument.notation, tuningName: guitar ? 'Standard E' : bass ? 'Standard Bass' : undefined,
     tuning: guitar ? [...GUITAR_TUNINGS['Standard E']] : bass ? [28, 33, 38, 43] : undefined,
     muted: instrument.id === 'lead-guitar', solo: false, volume: 0.85, stemMuted: false, notesMuted: false,
-    sound: instrument.id === 'lead-guitar' || instrument.id === 'riff-guitar' ? 'overdrive' : instrument.id === 'bass' ? 'bass' : instrument.id === 'piano' ? 'piano' : 'kit',
-    effects: { gain: 0.72, drive: 0.38, cry: 0, delay: 0.12, delayTime: 0.28, reverb: 0.16, chorus: 0.08 },
+    sound: guitar ? 'overdriven-guitar' : bass ? 'bass' : instrument.id === 'piano' ? 'piano' : instrument.id === 'drums' ? 'drums' : 'kit',
+    audioMode: guitar ? 'electric' : bass ? 'electric' : undefined,
+    effects: { gain: 0.9, acousticTail: 2.4, release: 0.42, reverb: 0.12 },
+    pedals: [],
     events: [], audioAssetId: null, audioName: '', visible: true
   };
 }
