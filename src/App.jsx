@@ -563,7 +563,7 @@ function App() {
           <div className="sidebar-spacer"/>
           <div className="sidebar-footer">
             <div className="storage-note"><div className="storage-note-icon"><Save size={15}/></div><div><strong>Local-first library</strong><span>Saved in this browser</span></div></div>
-            <div className="sidebar-footer-line">Mi-Chords <span>0.1.0</span></div>
+            <div className="sidebar-footer-line">Mi-Chords <span>2.0.0</span></div>
           </div>
         </aside>
 
